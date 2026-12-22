@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wayfarer engine desk · vLLM and SGLang on your own GPU</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23257de0'/%3E%3Cpath d='M9 18l14-6-6 14-2-6z' fill='white'/%3E%3C/svg%3E">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="logo" aria-hidden="true"></span>
+    <div><strong>Wayfarer engine desk</strong><span class="sub">one travel help desk, served with vLLM or SGLang on your own Modal GPU</span></div>
+  </div>
+  <div class="state">
+    <span id="pill" class="pill off">GPU stopped</span>
+    <span id="countdown" class="countdown" hidden></span>
+    <button id="stop" class="danger" type="button" hidden>Stop GPU</button>
+  </div>
+</header>
+
+<main>
+  <section id="connect" class="card">
+    <h2>1. Start your GPU</h2>
+    <p>Paste a Modal token from <a href="https://modal.com/settings/tokens" target="_blank" rel="noopener noreferrer">modal.com/settings/tokens</a>.
+      Your GPU runs in <em>your</em> Modal account and bills it by the second (a T4 is about $0.60 an hour). Before you try it, create a fresh
+      token, set a low spending limit, and delete the token when you are done.</p>
+    <form id="connect-form" autocomplete="off">
+      <label>Token ID <input id="token-id" type="password" placeholder="ak-..." spellcheck="false" required></label>
+      <label>Token secret <input id="token-secret" type="password" placeholder="as-..." spellcheck="false" required></label>
+      <fieldset class="engines" id="engines"><legend>Engine</legend></fieldset>
+      <div class="row">
+        <label>GPU <select id="gpu"></select></label>
+        <label class="check"><input id="remember" type="checkbox"> Remember the token on this device</label>
+      </div>
+      <button id="start" type="submit" class="primary">Start the server</button>
+      <p class="fine" id="limits"></p>
+    </form>
+    <details class="fine">
+      <summary>How your token is handled</summary>
+      <p>The token stays in this browser tab (or in this browser, if you tick “Remember”). It is sent over HTTPS only when you start or stop the GPU.
+        Our server passes it straight to Modal, keeps it in memory for that one call, and never writes it to a log, file or database.
+        There is no database on our server at all. The chat goes to your own engine, which needs a random key created at every start.</p>
+    </details>
+    <div id="progress" class="progress" hidden>
+      <div class="bar"><span></span></div>
+      <p id="stage"></p>
+      <p class="fine" id="elapsed"></p>
+    </div>
+    <p id="connect-error" class="error" role="alert" hidden></p>
+  </section>
+
+  <section id="chat" class="card chat" hidden>
+    <div class="chat-head">
+      <div class="title-row">
+        <h2>2. Chat <span id="engine-badge" class="badge"></span></h2>
+        <button id="switch" type="button"></button>
+      </div>
+      <div class="controls">
+        <label class="check"><input id="use-tools" type="checkbox" checked> Tool calls</label>
+        <label class="check" title="The answer is forced to match a JSON schema with a token mask at every step"><input id="json-mode" type="checkbox"> JSON output</label>
+        <label class="temp">Temperature <input id="temperature" type="range" min="0" max="1.2" step="0.1" value="0.3"><output id="temp-out">0.3</output></label>
+        <button id="new-chat" type="button">New chat</button>
+      </div>
+    </div>
+    <div id="messages" class="messages" aria-live="polite"></div>
+    <div id="examples" class="examples"></div>
+    <form id="send-form" class="send">
+      <textarea id="input" rows="2" maxlength="2000" placeholder="Ask about a booking (try TRV-1042) or a flight (try WF405)..." required></textarea>
+      <button id="send" type="submit" class="primary">Send</button>
+    </form>
+  </section>
+
+  <section id="compare" class="card" hidden>
+    <h2>3. Compare vLLM and SGLang on the same prompt</h2>
+    <p class="fine">Each prompt is sent as a new one-message chat, three times, at temperature 0, with the Tool calls and JSON output
+      settings shown in its row. The table shows the median of the three runs. Run it on one engine, press
+      <strong id="switch-name">Switch</strong>, then press <strong>Run the missing rows</strong>. Only one engine runs at a time,
+      so switching stops this GPU and starts the other engine on a new one.</p>
+    <form id="compare-form" class="send">
+      <textarea id="compare-input" rows="2" maxlength="2000" required>Hi, where is my booking TRV-1042, and is my flight on time?</textarea>
+      <button id="compare-run" type="submit" class="primary">Run 3 times</button>
+    </form>
+    <div class="compare-actions">
+      <button id="compare-missing" type="button" hidden>Run the missing rows</button>
+      <button id="compare-clear" type="button">Clear the table</button>
+      <span id="compare-status" class="fine"></span>
+    </div>
+    <div class="table-wrap">
+      <table id="compare-table">
+        <thead>
+          <tr><th rowspan="2">Prompt</th><th rowspan="2">Settings</th>
+            <th colspan="2">Time to first token</th><th colspan="2">Latency</th><th colspan="2">Throughput</th><th colspan="2">Answer tokens</th></tr>
+          <tr class="sub-head"><th>vLLM</th><th>SGLang</th><th>vLLM</th><th>SGLang</th><th>vLLM</th><th>SGLang</th><th>vLLM</th><th>SGLang</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="fine">Time to first token: from the moment our server gets the message to the first answer token (it includes any tool rounds).
+      Latency: to the last token. Throughput: answer tokens per second while the answer streams. All three are measured in our server in
+      exactly the same way for both engines; network time to your GPU is included and is the same for both.</p>
+  </section>
+
+  <section id="db-card" class="card" hidden>
+    <details id="db-details">
+      <summary><h2>4. The booking database</h2> <span class="fine">what the tools read; edit it and ask again</span></summary>
+      <p class="fine">This is your copy: it lives in this tab and is sent with every message, and the tools read from it. Change a status,
+        a gate or a seat, press Save, and ask again. Older tool results stay in the chat history and can confuse the model
+        (we saw this in Session 4), so start a new chat after a big change.</p>
+      <textarea id="db-text" rows="16" spellcheck="false"></textarea>
+      <div class="compare-actions">
+        <button id="db-save" type="button" class="primary">Save</button>
+        <button id="db-reset" type="button">Reset to the original</button>
+        <span id="db-status" class="fine" role="status"></span>
+      </div>
+    </details>
+  </section>
+</main>
+
+<footer>
+  <span id="about"></span> · <a href="https://github.com/naval41/wayfarer-engine-desk" id="repo" target="_blank" rel="noopener noreferrer">source</a>
+</footer>
+</body>
+</html>
